@@ -92,6 +92,7 @@ export const EXPECTED_MIGRATIONS = [
   "20261116010000_empties_size_classes",
   "20261117000000_size_class_mode",
   "20261117000100_size_class_purchase_rules",
+  "20261128000000_same_brewery_size_class_purchase",
 ] as const;
 
 /**

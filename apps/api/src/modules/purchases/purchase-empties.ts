@@ -20,11 +20,63 @@ type Requirement = {
   cratesPerPackSnapshot: number | null;
 };
 
+type SizeClassBalance = {
+  typeId: string;
+  ownerId: string;
+  capacity: number;
+  quantity: number;
+};
+
 const MAX_COUNT = 2_147_483_647n;
 
 function checkedCount(value: bigint, message: string): number {
   if (value < 0n || value > MAX_COUNT) throw validationError(message);
   return Number(value);
+}
+
+async function getSizeClassBalances(
+  tx: Pick<PrismaClient, "$queryRaw">,
+  ownerIds: readonly string[],
+  lock = false,
+): Promise<SizeClassBalance[]> {
+  if (ownerIds.length === 0) return [];
+  const types = lock
+    ? await tx.$queryRaw<Array<{ typeId: string; ownerId: string; capacity: number }>>`
+        SELECT id AS "typeId", "ownerId", capacity
+          FROM empties_types
+         WHERE "ownerId" = ANY(${[...ownerIds]}::text[])
+           AND kind = 'BOTTLE' AND capacity IS NOT NULL
+         ORDER BY id FOR UPDATE`
+    : await tx.$queryRaw<Array<{ typeId: string; ownerId: string; capacity: number }>>`
+        SELECT id AS "typeId", "ownerId", capacity
+          FROM empties_types
+         WHERE "ownerId" = ANY(${[...ownerIds]}::text[])
+           AND kind = 'BOTTLE' AND capacity IS NOT NULL
+         ORDER BY id`;
+  const typeIds = types.map((type) => type.typeId);
+  const balances = typeIds.length === 0
+    ? []
+    : lock
+      ? await tx.$queryRaw<Array<{ typeId: string; quantity: number }>>`
+          SELECT "typeId", quantity FROM empties_balances
+           WHERE "typeId" = ANY(${typeIds}::text[])
+           ORDER BY "typeId" FOR UPDATE`
+      : await tx.$queryRaw<Array<{ typeId: string; quantity: number }>>`
+          SELECT "typeId", quantity FROM empties_balances
+           WHERE "typeId" = ANY(${typeIds}::text[])
+           ORDER BY "typeId"`;
+  const balanceByType = new Map(balances.map((balance) => [balance.typeId, balance.quantity]));
+  return types.map((type) => ({
+    ...type,
+    quantity: balanceByType.get(type.typeId) ?? 0,
+  }));
+}
+
+function availableSizeClassCrates(balances: readonly SizeClassBalance[], ownerId: string): number {
+  return balances.reduce(
+    (total, balance) => total + (balance.ownerId === ownerId ? Math.floor(balance.quantity / balance.capacity) : 0),
+    0,
+  );
 }
 
 async function buildPurchaseEmptiesPlan(
@@ -164,6 +216,49 @@ export async function recordPurchaseEmpties(
     });
   }
   const checks = new Map<string, number>();
+  const sizeClassTargets = typeIds
+    .map((typeId) => packaging.find((row) => row.typeId === typeId)!.type)
+    .filter((type) => type.capacity !== null);
+  const sizeClassOwnerIds = [...new Set(sizeClassTargets.map((type) => type.ownerId))].sort();
+  const sourceBalances = await getSizeClassBalances(ctx.tx, sizeClassOwnerIds, true);
+  const remainingCratesBySource = new Map(
+    sourceBalances.map((balance) => [
+      balance.typeId,
+      { ...balance, crates: Math.floor(balance.quantity / balance.capacity) },
+    ]),
+  );
+  const returnedByType = new Map<string, number>();
+  const returnedBySource = new Map<string, number>();
+  const creditsByOwner = new Map(
+    sizeClassOwnerIds.map((ownerId) => [ownerId, availableSizeClassCrates(sourceBalances, ownerId)]),
+  );
+  for (const typeId of typeIds) {
+    const type = packaging.find((row) => row.typeId === typeId)!.type;
+    if (type.capacity === null) continue;
+    const required = requiredByType.get(typeId)!;
+    if (required % type.capacity !== 0) {
+      throw new Error("A size-class purchase requirement is not a whole number of crates.");
+    }
+    let remaining = creditsByOwner.get(type.ownerId) ?? 0;
+    const returnedCrates = Math.min(required / type.capacity, remaining);
+    creditsByOwner.set(type.ownerId, remaining - returnedCrates);
+    returnedByType.set(typeId, returnedCrates * type.capacity);
+    let toConsume = returnedCrates;
+    const sources = [...sourceBalances].sort((left, right) =>
+      left.typeId === typeId ? -1 : right.typeId === typeId ? 1 : left.typeId.localeCompare(right.typeId));
+    for (const source of sources) {
+      if (source.ownerId !== type.ownerId || toConsume === 0) continue;
+      const available = remainingCratesBySource.get(source.typeId)!;
+      const consumed = Math.min(available.crates, toConsume);
+      if (consumed > 0) {
+        const quantity = consumed * source.capacity;
+        returnedBySource.set(source.typeId, (returnedBySource.get(source.typeId) ?? 0) + quantity);
+        available.crates -= consumed;
+        toConsume -= consumed;
+      }
+    }
+    if (toConsume !== 0) throw new Error("Size-class crate credit allocation exceeded the available balance.");
+  }
   for (const typeId of typeIds) {
     counted(ctx);
     const check = await ctx.tx.purchaseEmptiesCheck.create({
@@ -177,23 +272,26 @@ export async function recordPurchaseEmpties(
   }
   for (const typeId of typeIds) {
     const required = requiredByType.get(typeId)!;
-    const available = checks.get(typeId)!;
     const type = packaging.find((row) => row.typeId === typeId)!.type;
+    const available = checks.get(typeId)!;
     const returned = type.capacity === null
       ? Math.min(required, available)
-      : Math.floor(Math.min(required, available) / type.capacity) * type.capacity;
+      : returnedByType.get(typeId) ?? 0;
     const shortage = required - returned;
     const resolution = resolutions.get(typeId);
     const free = resolution?.suppliedFree ?? 0;
     const owed = resolution?.owed ?? 0;
     if (free + owed !== shortage) {
       const label = packaging.find((row) => row.typeId === typeId)!.type.label;
+      const availableCrates = type.capacity === null ? null : available / type.capacity;
       throw businessRuleError(
-        `You have ${available} '${label}' empties and need ${required}. Short by ${shortage}. Refresh the check and choose how the shortage is covered.`,
-        { typeId, available, required, shortage },
+        type.capacity === null
+          ? `You have ${available} '${label}' empties and need ${required}. Short by ${shortage}. Refresh the check and choose how the shortage is covered.`
+          : `You have ${availableCrates} complete empty crates from this brewery and need ${required / type.capacity}. Short by ${shortage / type.capacity} crates. Refresh the check and choose how the shortage is covered.`,
+        { typeId, available, availableCrates, required, shortage },
       );
     }
-    const capacity = packaging.find((row) => row.typeId === typeId)!.type.capacity;
+    const capacity = type.capacity;
     if (capacity !== null && (free % capacity !== 0 || owed % capacity !== 0)) {
       throw businessRuleError(
         `For '${packaging.find((row) => row.typeId === typeId)!.type.label}', choose free supply and supplier debt in whole ${capacity}-bottle crates.`,
@@ -204,7 +302,7 @@ export async function recordPurchaseEmpties(
       throw validationError("Choose a supplier before recording empties owed to them.", { field: "supplierId", typeId });
     }
     const purchaseId = lines[0]!.purchaseId;
-    if (returned > 0) {
+    if (type.capacity === null && returned > 0) {
       const eventId = randomUUID();
       counted(ctx);
       await ctx.tx.supplierEmptiesEvent.create({
@@ -232,6 +330,17 @@ export async function recordPurchaseEmpties(
         data: { id: randomUUID(), eventType: "PURCHASE_DEBT", typeId, purchaseId, obligationId, quantity: owed, createdById: actor.id },
       });
     }
+  }
+  for (const [typeId, quantity] of returnedBySource) {
+    const eventId = randomUUID();
+    counted(ctx);
+    await ctx.tx.supplierEmptiesEvent.create({
+      data: { id: eventId, eventType: "RETURNED_FOR_PURCHASE", typeId, purchaseId: lines[0]!.purchaseId, quantity: -quantity, createdById: actor.id },
+    });
+    counted(ctx);
+    await ctx.tx.emptiesMovement.create({
+      data: { id: randomUUID(), typeId, movementType: "RETURNED_TO_OWNER", quantity: -quantity, createdById: actor.id, supplierEmptiesEventId: eventId },
+    });
   }
 }
 
@@ -264,8 +373,14 @@ export async function previewPurchaseEmpties(
     }, products, [], randomUUID);
     const plan = await buildPurchaseEmptiesPlan(ctx, input, purchaseLines, true);
     const types = [...plan.requiredByType.keys()].sort();
-    const balances = await tx.emptiesBalance.findMany({ where: { typeId: { in: types } } });
-    const byType = new Map(balances.map((row) => [row.typeId, row.quantity]));
+    const sizeClassOwnerIds = [...new Set(
+      plan.packaging.filter((row) => row.type.capacity !== null).map((row) => row.type.ownerId),
+    )].sort();
+    const sourceBalances = await getSizeClassBalances(tx, sizeClassOwnerIds);
+    const byType = new Map(sourceBalances.map((row) => [row.typeId, row.quantity]));
+    const legacyTypeIds = types.filter((typeId) => plan.packaging.find((row) => row.typeId === typeId)!.type.capacity === null);
+    const legacyBalances = await tx.emptiesBalance.findMany({ where: { typeId: { in: legacyTypeIds } } });
+    for (const row of legacyBalances) byType.set(row.typeId, row.quantity);
     if (input.amendingPurchaseId !== undefined) {
       const purchase = await tx.purchase.findUnique({
         where: { id: input.amendingPurchaseId },
@@ -288,7 +403,8 @@ export async function previewPurchaseEmpties(
       const returns = await tx.supplierEmptiesEvent.findMany({
         where: {
           purchaseId: input.amendingPurchaseId, eventType: "RETURNED_FOR_PURCHASE",
-          typeId: { in: types }, reversesEntryId: null, reversedBy: { none: {} },
+          typeId: { in: [...new Set([...types, ...sourceBalances.map((row) => row.typeId)])] },
+          reversesEntryId: null, reversedBy: { none: {} },
         },
         select: { typeId: true, quantity: true },
       });
@@ -312,12 +428,23 @@ export async function previewPurchaseEmpties(
       totals: types.map((typeId) => {
         const mapping = plan.packaging.find((row) => row.typeId === typeId)!;
         const required = plan.requiredByType.get(typeId)!;
-        const available = byType.get(typeId) ?? 0;
-        const returned = mapping.type.capacity === null
-          ? Math.min(required, available)
-          : Math.floor(Math.min(required, available) / mapping.type.capacity) * mapping.type.capacity;
+        const capacity = mapping.type.capacity;
+        const availableCrates = capacity === null ? null : availableSizeClassCrates(
+          sourceBalances.map((balance) => ({ ...balance, quantity: byType.get(balance.typeId) ?? 0 })),
+          mapping.type.ownerId,
+        );
+        const available = capacity === null
+          ? byType.get(typeId) ?? 0
+          : checkedCount(
+            BigInt(availableCrates!) * BigInt(capacity),
+            "The available same-brewery crate count is too large.",
+          );
+        const returned = Math.min(required, available);
         return {
           typeId, kind: mapping.kind, label: mapping.type.label,
+          ownerName: capacity === null ? null : mapping.type.owner.name,
+          crateCapacity: capacity,
+          availableCrates,
           required, available, shortage: Math.max(0, required - returned),
         };
       }),

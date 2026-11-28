@@ -302,6 +302,9 @@ export type PurchaseEmptiesPreviewDto = {
     typeId: string;
     kind: EmptiesKind;
     label: string;
+    ownerName: string | null;
+    crateCapacity: number | null;
+    availableCrates: number | null;
     required: number;
     available: number;
     shortage: number;

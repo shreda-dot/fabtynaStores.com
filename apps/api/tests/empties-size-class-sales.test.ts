@@ -258,6 +258,104 @@ describe("size-class sales", () => {
     expect(await emptyBalance(typeId)).toBe(0);
   });
 
+  it("uses a complete crate from another size class at the same brewery", async () => {
+    const { product, ownerId, typeId, nextTypeId, configure } = await setup();
+    expect((await configure(nextTypeId)).statusCode).toBe(200);
+    await setPhase("READY");
+    const supplier = await seedSupplier(h.pg);
+    const input = {
+      lines: [{ productId: product.id, unit: "UNIT", quantity: 20, emptiesCrateCount: 1 }],
+    };
+    const preview = await h.app.inject({
+      method: "POST",
+      url: "/purchases/empties-preview",
+      payload: input,
+    });
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json<{ totals: Array<{
+      typeId: string; ownerName: string | null; crateCapacity: number | null;
+      availableCrates: number | null; required: number; available: number; shortage: number;
+    }> }>().totals).toEqual([expect.objectContaining({
+      typeId: nextTypeId, ownerName: ownerId, crateCapacity: 20,
+      availableCrates: 5, required: 20, available: 100, shortage: 0,
+    })]);
+
+    const purchase = await postPurchase(h.app, purchaseBody({
+      supplierId: supplier.id,
+      lines: [{
+        productId: product.id, unit: "UNIT", quantity: 20,
+        lineTotalKobo: "20000", emptiesCrateCount: 1,
+      }],
+    }));
+    expect(purchase.status, JSON.stringify(purchase.body)).toBe(201);
+    expect(await emptyBalance(typeId)).toBe(48);
+    expect(await emptyBalance(nextTypeId)).toBe(0);
+    const returned = await h.pg.query<{ typeId: string; quantity: number }>(
+      `SELECT "typeId", quantity FROM supplier_empties_events
+        WHERE "purchaseId" = $1 AND "eventType" = 'RETURNED_FOR_PURCHASE'
+          AND "reversesEntryId" IS NULL`,
+      [purchase.body.id],
+    );
+    expect(returned.rows).toEqual([{ typeId, quantity: -12 }]);
+
+    const voided = await h.app.inject({ method: "POST", url: `/purchases/${purchase.body.id}/void` });
+    expect(voided.statusCode, voided.body).toBe(200);
+    expect(await emptyBalance(typeId)).toBe(60);
+    expect(await emptyBalance(nextTypeId)).toBe(0);
+  });
+
+  it("does not use a partial crate or crates belonging to another brewery", async () => {
+    const { product, ownerId, typeId, nextTypeId, configure } = await setup();
+    expect((await configure(nextTypeId)).statusCode).toBe(200);
+    const otherOwnerId = newId("other_size_owner");
+    const otherTypeId = newId("other_size_type");
+    await h.pg.query(
+      `INSERT INTO empties_owners (id, name, "normalizedKey") VALUES ($1, $1, $1)`,
+      [otherOwnerId],
+    );
+    await h.pg.query(
+      `INSERT INTO empties_types (id, "ownerId", kind, label, capacity)
+       VALUES ($1, $2, 'BOTTLE', 'Other brewery size 12', 12)`,
+      [otherTypeId, otherOwnerId],
+    );
+    await h.pg.query(
+      `INSERT INTO empties_movements (id, "typeId", "movementType", quantity, note, "createdById")
+       VALUES ($1, $2, 'ADJUSTMENT', -49, 'leave a partial crate', $3),
+              ($4, $5, 'ADJUSTMENT', 12, 'other brewery crate', $3)`,
+      [newId("partial_size"), typeId, h.actor.id, newId("foreign_size"), otherTypeId],
+    );
+    await setPhase("READY");
+    const input = {
+      lines: [{ productId: product.id, unit: "UNIT", quantity: 20, emptiesCrateCount: 1 }],
+    };
+    const preview = await h.app.inject({
+      method: "POST",
+      url: "/purchases/empties-preview",
+      payload: input,
+    });
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json<{ totals: Array<{
+      typeId: string; ownerName: string | null; availableCrates: number | null; available: number; shortage: number;
+    }> }>().totals).toEqual([expect.objectContaining({
+      typeId: nextTypeId, ownerName: ownerId, availableCrates: 0, available: 0, shortage: 20,
+    })]);
+
+    const supplier = await seedSupplier(h.pg);
+    const purchase = await postPurchase(h.app, {
+      ...purchaseBody({
+        supplierId: supplier.id,
+        lines: [{
+          productId: product.id, unit: "UNIT", quantity: 20,
+          lineTotalKobo: "20000", emptiesCrateCount: 1,
+        }],
+      }),
+      emptiesResolutions: [{ typeId: nextTypeId, suppliedFree: 20, owed: 0 }],
+    });
+    expect(purchase.status, JSON.stringify(purchase.body)).toBe(201);
+    expect(await emptyBalance(typeId)).toBe(11);
+    expect(await emptyBalance(otherTypeId)).toBe(12);
+  });
+
   it("serializes size-class purchases competing for the last whole crate", async () => {
     const { product, typeId } = await setup("WAREHOUSE");
     await h.pg.query(

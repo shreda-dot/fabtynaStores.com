@@ -55,6 +55,9 @@ it("shows a calm shortfall and split free/debt fields that report the chosen amo
       typeId: "crate-type",
       kind: "CRATE",
       label: "IB crates",
+      ownerName: null,
+      crateCapacity: null,
+      availableCrates: null,
       required: 80,
       available: 75,
       shortage: 5,
@@ -95,6 +98,9 @@ it("suggests the rounded-up crate count for a partial pack", async () => {
       typeId: "crate-type",
       kind: "CRATE",
       label: "IB crates",
+      ownerName: null,
+      crateCapacity: null,
+      availableCrates: null,
       required: 2,
       available: 2,
       shortage: 0,
@@ -123,6 +129,9 @@ it("prefills the optional single-unit crate count with zero", async () => {
       typeId: "crate-type",
       kind: "CRATE",
       label: "IB crates",
+      ownerName: null,
+      crateCapacity: null,
+      availableCrates: null,
       required: 0,
       available: 2,
       shortage: 0,
@@ -153,6 +162,9 @@ it("shows nothing for sufficient empties", async () => {
       typeId: "crate-type",
       kind: "CRATE",
       label: "IB crates",
+      ownerName: null,
+      crateCapacity: null,
+      availableCrates: null,
       required: 2,
       available: 10,
       shortage: 0,
@@ -161,4 +173,25 @@ it("shows nothing for sufficient empties", async () => {
   const { container } = renderCheck();
   await waitFor(() => expect(purchasesApi.previewEmpties).toHaveBeenCalled());
   expect(container.textContent).toBe("");
+});
+
+it("describes size-class shortages in complete same-brewery crates", async () => {
+  vi.mocked(purchasesApi.previewEmpties).mockResolvedValue({
+    lines: [{ index: 0, requirements: [] }],
+    totals: [{
+      typeId: "size-20",
+      kind: "BOTTLE",
+      label: "20-bottle crate",
+      ownerName: "International",
+      crateCapacity: 20,
+      availableCrates: 0,
+      required: 40,
+      available: 0,
+      shortage: 40,
+    }],
+  });
+  renderCheck();
+  expect(await screen.findByText(
+    "You have 0 complete empty crates from International. Buying 2. Short by 2 crates.",
+  )).toBeTruthy();
 });

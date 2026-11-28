@@ -95,7 +95,6 @@ A Linux run has NOT been done: repeat it on the real host (section 8).
 9. Run the smoke test (section 10).
 
 ## 6. Deploying a new version
-
 1. Take a backup/branch first (section 7).
 2. For schema changes such as `20261103000000_empties_customer_deposits`, create a named Neon rehearsal branch from the backup and rehearse the migration and verification there first. Do not point rehearsal commands at production. Set `DIRECT_URL` to the rehearsal branch in the operator shell, then use:
    `pnpm --filter @fabtyna/api db:migrate:deploy -- --confirm-db <exact rehearsal database name> --url DIRECT_URL`
@@ -109,6 +108,22 @@ A Linux run has NOT been done: repeat it on the real host (section 8).
    version is healthy. For migrations that reject old writes, including
    purchase-linked empties, pause the affected writes and drain or block old
    API instances before migrating; follow the cutover below.
+
+### Same-brewery purchase crate credit
+
+Migration `20261128000000_same_brewery_size_class_purchase` lets a complete
+empty bottle crate count as one crate credit toward a purchase of another
+bottle size from the same brewery (for example, one 12-bottle crate toward one
+20-bottle crate). Partial crates do not count, and empties from another brewery
+never count. The receipt records the actual source-size crate returned, so a
+purchase void restores that same size class.
+
+Pause purchase writes before applying this migration and keep them paused until
+the updated API is healthy. The old API assumes the checked empties belong to
+the exact purchase size and is not compatible with the new same-brewery credit.
+On the isolated rehearsal database, verify that a full different-size crate is
+accepted, a partial crate is not, another brewery's crate is not, and voiding
+the purchase restores the source-size balance.
 
 ### Earlier purchase-linked empties rollout (historical)
 
@@ -561,13 +576,18 @@ After the rollout and smoke checks, make a separate verifier-only change:
 
 ## 8. Remaining environment-specific verification
 
+- Follow-up validation for `20261128000000_same_brewery_size_class_purchase`
+  used a fresh isolated local PostgreSQL 17 database. All 49 migrations
+  applied, API-test setup passed `db:verify`, all nine size-class API tests and
+  eight purchase UI tests passed, and the temporary database was removed. This
+  is not a Neon deployment rehearsal and does not replace one.
 - Linux build and start (only Windows was exercised).
-- A fresh local PostgreSQL 17 database was created and all 48 repository
-  migrations were applied from files. The first local connection attempt failed
-  because it omitted `sslmode=disable`; rerunning with that localhost-only
-  option applied all 48. `db:verify` passed all schema/checksum categories and
-  `db:audit` returned zero offending rows. This does not replace the required
-  timed rehearsal on a fresh Neon production copy.
+- Earlier local PostgreSQL 17 validation, before the same-brewery follow-up,
+  applied the then-current 48 migrations. The first local connection attempt
+  failed because it omitted `sslmode=disable`; rerunning with that
+  localhost-only option applied all 48. `db:verify` passed all
+  schema/checksum categories and `db:audit` returned zero offending rows. This
+  does not replace the required timed rehearsal on a fresh Neon production copy.
 - The latest local `pnpm verify` passed typecheck, lint and tests but failed
   during the web build when Next.js issued a security-upgrade warning. A
   separate retry of `pnpm --filter @fabtyna/web build:verify` passed. The full

@@ -50,7 +50,10 @@ it("accepts a cleared zero split and shows loading while checking before saving"
   vi.mocked(accountingApi.listPaymentAccounts).mockResolvedValue([]);
   const preview: PurchaseEmptiesPreviewDto = {
     lines: [{ index: 0, requirements: [] }],
-    totals: [{ typeId: "crate-type", kind: "CRATE", label: "Crates", required: 100, available: 22, shortage: 78 }],
+    totals: [{
+      typeId: "crate-type", kind: "CRATE", label: "Crates", ownerName: null,
+      crateCapacity: null, availableCrates: null, required: 100, available: 22, shortage: 78,
+    }],
   };
   vi.mocked(purchasesApi.previewEmpties).mockResolvedValue(preview);
   vi.mocked(purchasesApi.create).mockImplementation(async (input) => ({

@@ -175,13 +175,16 @@ export function PurchaseEmptiesCheck({
             };
             const split = parseEmptiesShortageResolution(draft, shortage.shortage);
             const container = shortage.kind === "CRATE" ? "crate" : "bottle";
+            const sizeClassShortage = shortage.crateCapacity !== null;
             return (
               <div key={shortage.typeId} className="rounded-md border border-warning/40 bg-warning-surface p-3 text-sm text-warning">
                 <p className="font-medium">
-                  You have {formatEmptiesCount(shortage.available)} empty {container}{shortage.available === 1 ? "" : "s"}. Buying {formatEmptiesCount(shortage.required)}. Short by {formatEmptiesCount(shortage.shortage)}.
+                  {sizeClassShortage
+                    ? `You have ${formatEmptiesCount(shortage.availableCrates ?? 0)} complete empty crate${shortage.availableCrates === 1 ? "" : "s"}${shortage.ownerName ? ` from ${shortage.ownerName}` : ""}. Buying ${formatEmptiesCount(shortage.required / shortage.crateCapacity!)}. Short by ${formatEmptiesCount(shortage.shortage / shortage.crateCapacity!)} crate${shortage.shortage === shortage.crateCapacity ? "" : "s"}.`
+                    : `You have ${formatEmptiesCount(shortage.available)} empty ${container}${shortage.available === 1 ? "" : "s"}. Buying ${formatEmptiesCount(shortage.required)}. Short by ${formatEmptiesCount(shortage.shortage)}.`}
                 </p>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <FormField id={`free-${shortage.typeId}`} label="Supplier gave me free">
+                  <FormField id={`free-${shortage.typeId}`} label={sizeClassShortage ? "Supplier gave me free (bottles)" : "Supplier gave me free"}>
                     <Input
                       id={`free-${shortage.typeId}`}
                       type="number"
@@ -192,7 +195,7 @@ export function PurchaseEmptiesCheck({
                       onChange={(event) => onResolutionChange(shortage.typeId, { ...draft, suppliedFree: event.target.value })}
                     />
                   </FormField>
-                  <FormField id={`owed-${shortage.typeId}`} label="I owe the supplier">
+                  <FormField id={`owed-${shortage.typeId}`} label={sizeClassShortage ? "I owe the supplier (bottles)" : "I owe the supplier"}>
                     <Input
                       id={`owed-${shortage.typeId}`}
                       type="number"

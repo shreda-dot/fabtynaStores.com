@@ -8,7 +8,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { HandCoins, Plus, Search, Users } from "lucide-react";
+import { ChevronDown, HandCoins, Plus, Search, Users } from "lucide-react";
 import Link from "next/link";
 import { formatLagosDate, formatNaira } from "@fabtyna/shared";
 import { AccountSelect, defaultAccountId } from "@/components/accounting/account-select";
@@ -39,6 +39,7 @@ export default function DebtorsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [debtorFilter, setDebtorFilter] = useState<"all" | "minimum">("all");
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [payingSaleId, setPayingSaleId] = useState<string | null>(null);
   const [paymentKobo, setPaymentKobo] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
@@ -112,6 +113,15 @@ export default function DebtorsPage() {
     setPaymentMethod("CASH");
     setAccountId("");
     setPaymentError("");
+  }
+
+  function toggleDebtor(id: string) {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
 
   async function submitPayment(debtor: DebtorDto, sale: DebtorSaleDto) {
@@ -229,7 +239,7 @@ export default function DebtorsPage() {
         <div className="space-y-4">
           {rows.map((debtor) => (
             <Card key={debtor.id}>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div>
                   <Link
                     href={`/customers/${debtor.id}`}
@@ -237,16 +247,35 @@ export default function DebtorsPage() {
                   >
                     {debtor.name}
                   </Link>
-                  <p className="text-xs text-muted-foreground">
-                    {debtor.phone ?? "No phone"} · {debtor.sales.length} unpaid sale{debtor.sales.length === 1 ? "" : "s"}
-                  </p>
                 </div>
-                <div className="text-right">
-                  <p className="text-xs text-muted-foreground">Total owed</p>
-                  <Money kobo={debtor.balanceKobo} tone="auto" />
+                <div className="flex items-center gap-3">
+                  <div className="text-right">
+                    <p className="text-xs text-muted-foreground">Total owed</p>
+                    <Money kobo={debtor.balanceKobo} tone="auto" />
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`${expanded.has(debtor.id) ? "Hide" : "Show"} sales for ${debtor.name}`}
+                    aria-expanded={expanded.has(debtor.id)}
+                    aria-controls={`debtor-sales-${debtor.id}`}
+                    onClick={() => toggleDebtor(debtor.id)}
+                  >
+                    <ChevronDown
+                      aria-hidden="true"
+                      className={`h-4 w-4 transition-transform ${expanded.has(debtor.id) ? "rotate-180" : ""}`}
+                    />
+                  </Button>
                 </div>
               </div>
-              <CardBody className="space-y-3">
+              <div
+                id={`debtor-sales-${debtor.id}`}
+                hidden={!expanded.has(debtor.id)}
+                className="space-y-3 border-t border-border p-4"
+              >
+                <p className="text-xs text-muted-foreground">
+                  {debtor.phone ?? "No phone"} · {debtor.sales.length} unpaid sale{debtor.sales.length === 1 ? "" : "s"}
+                </p>
                 {debtor.sales.map((sale) => {
                   const isPaying = payingSaleId === sale.id;
                   return (
@@ -346,7 +375,7 @@ export default function DebtorsPage() {
                     </div>
                   );
                 })}
-              </CardBody>
+              </div>
             </Card>
           ))}
           {debtors.hasNextPage && (

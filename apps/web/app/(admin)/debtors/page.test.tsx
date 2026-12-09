@@ -50,15 +50,16 @@ it("toggles each debtor's sales independently without losing an entered payment"
   expect(screen.getByText("Alice")).toBeTruthy();
   expect(screen.getAllByText("Total owed")).toHaveLength(2);
   expect(screen.getAllByText("No phone · 1 unpaid sale")[0]!.closest("[hidden]")).toBeTruthy();
-  fireEvent.click(alice);
+  fireEvent.click(screen.getByText("Alice"));
   expect(alice.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("link", { name: "Alice sale" })).toBeTruthy();
   expect(screen.getAllByText("No phone · 1 unpaid sale")[0]!.closest("[hidden]")).toBeNull();
+  expect(screen.getByRole("link", { name: "View customer profile" }).getAttribute("href")).toBe("/customers/alice");
   expect(screen.queryByRole("link", { name: "Bob sale" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
   const amount = screen.getByLabelText("Payment amount") as HTMLInputElement;
   fireEvent.change(amount, { target: { value: "25" } });
-  fireEvent.click(screen.getByRole("button", { name: "Hide sales for Alice" }));
+  fireEvent.click(screen.getAllByText("Total owed")[0]!);
   expect(screen.queryByRole("link", { name: "Alice sale" })).toBeNull();
   fireEvent.click(bob);
   expect(screen.getByRole("link", { name: "Bob sale" })).toBeTruthy();

@@ -239,35 +239,26 @@ export default function DebtorsPage() {
         <div className="space-y-4">
           {rows.map((debtor) => (
             <Card key={debtor.id}>
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div>
-                  <Link
-                    href={`/customers/${debtor.id}`}
-                    className="font-semibold text-primary hover:underline"
-                  >
-                    {debtor.name}
-                  </Link>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-right">
-                    <p className="text-xs text-muted-foreground">Total owed</p>
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-3 rounded-md px-4 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                aria-label={`${expanded.has(debtor.id) ? "Hide" : "Show"} sales for ${debtor.name}`}
+                aria-expanded={expanded.has(debtor.id)}
+                aria-controls={`debtor-sales-${debtor.id}`}
+                onClick={() => toggleDebtor(debtor.id)}
+              >
+                <span className="min-w-0 font-semibold text-primary">{debtor.name}</span>
+                <span className="flex shrink-0 items-center gap-3">
+                  <span className="text-right">
+                    <span className="block text-xs text-muted-foreground">Total owed</span>
                     <Money kobo={debtor.balanceKobo} tone="auto" />
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`${expanded.has(debtor.id) ? "Hide" : "Show"} sales for ${debtor.name}`}
-                    aria-expanded={expanded.has(debtor.id)}
-                    aria-controls={`debtor-sales-${debtor.id}`}
-                    onClick={() => toggleDebtor(debtor.id)}
-                  >
-                    <ChevronDown
-                      aria-hidden="true"
-                      className={`h-4 w-4 transition-transform ${expanded.has(debtor.id) ? "rotate-180" : ""}`}
-                    />
-                  </Button>
-                </div>
-              </div>
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`h-4 w-4 transition-transform ${expanded.has(debtor.id) ? "rotate-180" : ""}`}
+                  />
+                </span>
+              </button>
               <div
                 id={`debtor-sales-${debtor.id}`}
                 hidden={!expanded.has(debtor.id)}
@@ -276,6 +267,12 @@ export default function DebtorsPage() {
                 <p className="text-xs text-muted-foreground">
                   {debtor.phone ?? "No phone"} · {debtor.sales.length} unpaid sale{debtor.sales.length === 1 ? "" : "s"}
                 </p>
+                <Link
+                  href={`/customers/${debtor.id}`}
+                  className="inline-block text-sm text-primary hover:underline"
+                >
+                  View customer profile
+                </Link>
                 {debtor.sales.map((sale) => {
                   const isPaying = payingSaleId === sale.id;
                   return (

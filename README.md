@@ -19,6 +19,8 @@ pnpm monorepo:
 - Business dates are Lagos `YYYY-MM-DD` strings.
 - Ledgers, stock movements, payments and audit logs are immutable. Corrections are reversal rows.
 - Never edit an applied migration. Add a new one and update `apps/api/src/db/expected-schema.ts`.
+- A customer can buy on both retail and wholesale channels; customer type is only a classification. The customer profile shows unpaid sales by stock location alongside the overall ledger balance. Sales involving multiple locations are grouped separately rather than allocating their balance.
+- Wholesale stock is displayed as complete packs and remaining loose units; stock is still tracked in individual units and fractional pack sales remain supported.
 
 ## Setup
 

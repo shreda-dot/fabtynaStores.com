@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { formatNaira, parseMoneyInputToKobo } from "@fabtyna/shared";
@@ -12,6 +12,7 @@ import { Modal } from "@/components/ui/modal";
 import { WriteFlowStatus } from "@/components/write-flow-status";
 import { useWriteFlow } from "@/hooks/use-write-flow";
 import { customersApi, productsApi, salesApi } from "@/lib/api";
+import { listAllActiveCustomers } from "@/lib/api/customers.api";
 import { queryKeys } from "@/lib/query-keys";
 
 /**
@@ -56,8 +57,8 @@ export function RecordDebtorDialog({ open, onClose }: Props) {
   const [error, setError] = useState("");
 
   const customers = useQuery({
-    queryKey: queryKeys.customers.list("", false),
-    queryFn: () => customersApi.list({ search: "", includeDeleted: false }),
+    queryKey: [...queryKeys.customers.list("", false), "all"],
+    queryFn: () => listAllActiveCustomers(customersApi),
     enabled: open,
   });
 
@@ -67,9 +68,7 @@ export function RecordDebtorDialog({ open, onClose }: Props) {
     enabled: open,
   });
 
-  const retailCustomers = useMemo(() => {
-    return (customers.data ?? []).filter((c) => c.type === "RETAIL");
-  }, [customers.data]);
+  const retailCustomers = customers.data ?? [];
 
   /** Any edit renews the idempotency key, so a changed form is never replayed. */
   function edited<T>(set: (value: T) => void) {
@@ -222,7 +221,7 @@ export function RecordDebtorDialog({ open, onClose }: Props) {
             </div>
             {!customers.isPending && retailCustomers.length === 0 && (
               <p className="text-xs text-muted-foreground">
-                No retail customers yet — use Add to create one.
+                No customers yet — use Add to create one.
               </p>
             )}
           </FormField>

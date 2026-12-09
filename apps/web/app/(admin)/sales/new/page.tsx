@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import {
   computeSaleLineTotalKobo,
   createLagosDateTime,
+  formatStockUnits,
   getLagosBusinessDate,
   parseQuantityText,
   quantityToWholeUnits,
@@ -35,6 +36,7 @@ import { useNetworkStatus } from "@/hooks/use-network-status";
 import { useLagosBusinessDate } from "@/hooks/use-lagos-business-date";
 import { accountingApi, customersApi, productsApi, salesApi, stockApi } from "@/lib/api";
 import { toUserMessage } from "@/lib/api/client";
+import { listAllActiveCustomers } from "@/lib/api/customers.api";
 import { queryKeys } from "@/lib/query-keys";
 import { confirm } from "@/stores/confirm-store";
 import { toast } from "@/stores/toast-store";
@@ -84,8 +86,8 @@ export default function NewSalePage() {
     queryFn: () => productsApi.list({ search: "", includeDeleted: false }),
   });
   const customersQuery = useQuery({
-    queryKey: queryKeys.customers.list("", false),
-    queryFn: () => customersApi.list({ search: "", includeDeleted: false }),
+    queryKey: [...queryKeys.customers.list("", false), "all"],
+    queryFn: () => listAllActiveCustomers(customersApi),
   });
   const stockQuery = useQuery({
     queryKey: queryKeys.stock.list,
@@ -130,9 +132,7 @@ export default function NewSalePage() {
     );
   }, [productsQuery.data, channel, productFilter]);
 
-  const channelCustomers = useMemo(() => {
-    return (customersQuery.data ?? []).filter((c) => c.type === channel);
-  }, [customersQuery.data, channel]);
+  const channelCustomers = customersQuery.data ?? [];
 
   function availableUnits(productId: string, loc: StockLocation): number {
     return stockByProduct.get(productId)?.get(loc) ?? 0;
@@ -335,7 +335,7 @@ export default function NewSalePage() {
     const available = availableUnits(productId, location);
     if (units > available) {
       found[`line-${line.id}-qty`] =
-        `Only ${available} units available at ${location.replace(/_/g, " ").toLowerCase()}.`;
+        `Only ${defaultUnit === "PACK" ? formatStockUnits(available, product.unitsPerPack, product.packName) : `${available} units`} available at ${location.replace(/_/g, " ").toLowerCase()}.`;
     }
 
     return found;
@@ -545,7 +545,6 @@ export default function NewSalePage() {
                   onChange={(event) => {
                     const next = event.target.value as SaleChannelForSale;
                     setChannel(next);
-                    setCustomerId("");
                     setLines((prev) =>
                       prev.map((line) => {
                         const product = productById.get(line.productId);
@@ -620,8 +619,7 @@ export default function NewSalePage() {
                 </div>
                 {channelCustomers.length === 0 && (
                   <p className="text-xs text-muted-foreground">
-                    No {channel === "RETAIL" ? "retail" : "wholesale"} customers
-                    yet — use Add to create one.
+                    No customers yet — use Add to create one.
                   </p>
                 )}
               </FormField>
@@ -741,7 +739,9 @@ export default function NewSalePage() {
                         <option value="">Select product</option>
                         {offeredProducts.map((option) => (
                           <option key={option.id} value={option.id}>
-                            {option.name} — {availableUnits(option.id, location)}{" "}
+                            {option.name} — {defaultUnit === "PACK"
+                              ? formatStockUnits(availableUnits(option.id, location), option.unitsPerPack, option.packName)
+                              : `${availableUnits(option.id, location)} units`}{" "}
                             in stock
                           </option>
                         ))}
@@ -754,7 +754,7 @@ export default function NewSalePage() {
                       hint={
                         available !== null &&
                         errors[`line-${line.id}-qty`] === undefined
-                          ? `${available} units available`
+                          ? `${defaultUnit === "PACK" && product ? formatStockUnits(available, product.unitsPerPack, product.packName) : `${available} units`} available`
                           : undefined
                       }
                     >

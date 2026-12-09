@@ -2,10 +2,26 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   inclusiveDays,
+  outstandingByLocation,
   presetRange,
   sumCustomerSales,
   validatePeriod,
 } from "./customer-sales-totals";
+
+it("groups unpaid sales by location without guessing how mixed sales are split", () => {
+  expect(outstandingByLocation([
+    { locations: ["RETAIL_SHELF"], balanceDueKobo: "9007199254740993" },
+    { locations: ["RETAIL_SHELF"], balanceDueKobo: "1" },
+    { locations: ["WAREHOUSE"], balanceDueKobo: "50" },
+    { locations: ["MARKET", "WAREHOUSE"], balanceDueKobo: "10" },
+    { locations: [], balanceDueKobo: "5" },
+  ])).toEqual([
+    { location: "RETAIL_SHELF", balanceKobo: 9007199254740994n },
+    { location: "WAREHOUSE", balanceKobo: 50n },
+    { location: "Multiple locations", balanceKobo: 10n },
+    { location: "Unknown location", balanceKobo: 5n },
+  ]);
+});
 
 describe("sumCustomerSales", () => {
   it("adds exact totals and ignores voided sales", () => {

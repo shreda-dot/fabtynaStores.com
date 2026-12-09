@@ -123,12 +123,13 @@ export async function getCustomerProfile(prisma: PrismaClient, id: string, now: 
   const [unpaidSales, recentSales] = await Promise.all([
     prisma.$queryRaw<Array<{
       id: string; reference: string | null; soldAt: Date; totalKobo: string; paidKobo: string;
-      balanceDueKobo: string; daysOutstanding: number; linesSummary: unknown;
+      balanceDueKobo: string; daysOutstanding: number; linesSummary: unknown; locations: string[];
     }>>`
       SELECT s.id, s.reference, s."soldAt",
              s."totalKobo"::text AS "totalKobo", s."paidKobo"::text AS "paidKobo",
              (s."totalKobo" - s."paidKobo")::text AS "balanceDueKobo",
              GREATEST(${today}::date - (s."soldAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Africa/Lagos')::date, 0)::int AS "daysOutstanding",
+             ARRAY(SELECT DISTINCT sl.location::text FROM sale_lines sl WHERE sl."saleId" = s.id ORDER BY sl.location::text) AS locations,
              COALESCE((
                SELECT jsonb_agg(jsonb_build_object('productName', p.name, 'quantity', sl.quantity::text, 'unit', sl.unit::text)
                                 ORDER BY sl.id)

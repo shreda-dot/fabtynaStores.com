@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import {
   computeSaleLineTotalKobo,
   createLagosDateTime,
+  formatStockUnits,
   getLagosBusinessDate,
   parseQuantityText,
   quantityToWholeUnits,
@@ -40,6 +41,7 @@ import { useNetworkStatus } from "@/hooks/use-network-status";
 import { useLagosBusinessDate } from "@/hooks/use-lagos-business-date";
 import { accountingApi, customersApi, productsApi, salesApi, stockApi } from "@/lib/api";
 import { ApiError, toUserMessage } from "@/lib/api/client";
+import { listAllActiveCustomers } from "@/lib/api/customers.api";
 import { queryKeys } from "@/lib/query-keys";
 import { confirm } from "@/stores/confirm-store";
 import { toast } from "@/stores/toast-store";
@@ -196,8 +198,8 @@ function SaleEditForm({ sale }: { sale: SaleDetailDto }) {
     queryFn: () => productsApi.list({ search: "", includeDeleted: false }),
   });
   const customersQuery = useQuery({
-    queryKey: queryKeys.customers.list("", false),
-    queryFn: () => customersApi.list({ search: "", includeDeleted: false }),
+    queryKey: [...queryKeys.customers.list("", false), "all"],
+    queryFn: () => listAllActiveCustomers(customersApi),
   });
   const stockQuery = useQuery({
     queryKey: queryKeys.stock.list,
@@ -260,9 +262,7 @@ function SaleEditForm({ sale }: { sale: SaleDetailDto }) {
     [productsQuery.data, channel],
   );
 
-  const channelCustomers = useMemo(() => {
-    return (customersQuery.data ?? []).filter((c) => c.type === channel);
-  }, [customersQuery.data, channel]);
+  const channelCustomers = customersQuery.data ?? [];
 
   function availableUnits(productId: string, loc: StockLocation): number {
     const current = stockByProduct.get(productId)?.get(loc) ?? 0;
@@ -435,7 +435,7 @@ function SaleEditForm({ sale }: { sale: SaleDetailDto }) {
     const available = availableUnits(productId, location);
     if (units > available) {
       found[`line-${line.id}-qty`] =
-        `Only ${available} units available at ${location.replace(/_/g, " ").toLowerCase()}.`;
+        `Only ${defaultUnit === "PACK" ? formatStockUnits(available, product.unitsPerPack, product.packName) : `${available} units`} available at ${location.replace(/_/g, " ").toLowerCase()}.`;
     }
 
     return found;
@@ -679,7 +679,6 @@ function SaleEditForm({ sale }: { sale: SaleDetailDto }) {
                   onChange={(event) => {
                     const next = event.target.value as SaleChannelForSale;
                     setChannel(next);
-                    setCustomerId("");
                     setLines((prev) =>
                       prev.map((line) => {
                         const product = productById.get(line.productId);
@@ -754,8 +753,7 @@ function SaleEditForm({ sale }: { sale: SaleDetailDto }) {
                 </div>
                 {channelCustomers.length === 0 && (
                   <p className="text-xs text-muted-foreground">
-                    No {channel === "RETAIL" ? "retail" : "wholesale"} customers
-                    yet — use Add to create one.
+                    No customers yet — use Add to create one.
                   </p>
                 )}
               </FormField>
@@ -874,7 +872,7 @@ function SaleEditForm({ sale }: { sale: SaleDetailDto }) {
                       hint={
                         available !== null &&
                         errors[`line-${line.id}-qty`] === undefined
-                          ? `${available} units available`
+                          ? `${defaultUnit === "PACK" && product ? formatStockUnits(available, product.unitsPerPack, product.packName) : `${available} units`} available`
                           : undefined
                       }
                     >

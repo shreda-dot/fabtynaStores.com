@@ -44,6 +44,7 @@ export type CustomerProfileDto = {
     balanceDueKobo: string;
     daysOutstanding: number;
     linesSummary: Array<{ productName: string; quantity: string; unit: string }>;
+    locations: string[];
   }>;
   recentSales: Array<
     Pick<SaleDto, "id" | "reference" | "status" | "totalKobo" | "paidKobo" | "soldAt">
@@ -88,4 +89,18 @@ export interface CustomersApi {
   update(id: string, input: CreateCustomerDto, idempotencyKey?: string): Promise<CustomerDto>;
   softDelete(id: string, idempotencyKey?: string): Promise<CustomerDto>;
   restore(id: string, idempotencyKey?: string): Promise<CustomerDto>;
+}
+
+export async function listAllActiveCustomers(api: Pick<CustomersApi, "listPage">): Promise<CustomerListItemDto[]> {
+  const customers: CustomerListItemDto[] = [];
+  let cursor: string | undefined;
+  const seen = new Set<string>();
+  do {
+    const page = await api.listPage({ includeDeleted: false, limit: 200, cursor });
+    customers.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+    if (cursor && seen.has(cursor)) throw new Error("Customer pagination returned a repeated cursor.");
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return customers;
 }

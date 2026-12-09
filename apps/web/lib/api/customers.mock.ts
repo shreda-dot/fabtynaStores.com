@@ -147,6 +147,9 @@ export const customersMockApi: CustomersApi = {
           totalKobo: sale.totalKobo.toString(),
           paidKobo: sale.paidKobo.toString(),
           balanceDueKobo: (sale.totalKobo - sale.paidKobo).toString(),
+          locations: [...new Set(store.stockMovements
+            .filter((movement) => movement.type === "SALE" && store.saleLines.some((line) => line.saleId === sale.id && line.id === movement.saleLineId))
+            .map((movement) => movement.location))],
           daysOutstanding: Math.max(
             0,
             (dayNumber(today) - dayNumber(getLagosBusinessDate(sale.soldAt))) /

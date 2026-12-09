@@ -140,7 +140,7 @@ export function CustomerForm({
       </FormField>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField id="customer-type" label="Type" error={errors.type?.message}>
+        <FormField id="customer-type" label="Type" hint="For classification only; customers can buy retail and wholesale." error={errors.type?.message}>
           <Select id="customer-type" {...form.register("type")}>
             <option value="RETAIL">Retail</option>
             <option value="WHOLESALE">Wholesale</option>

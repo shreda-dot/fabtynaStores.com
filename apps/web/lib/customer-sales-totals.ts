@@ -14,6 +14,25 @@ export type CustomerSalesTotals = {
   owedKobo: bigint;
 };
 
+export function outstandingByLocation(
+  sales: readonly { locations: readonly string[]; balanceDueKobo: string }[],
+): Array<{ location: string; balanceKobo: bigint }> {
+  const balances = new Map<string, bigint>();
+  for (const sale of sales) {
+    const locations = [...new Set(sale.locations)];
+    const location = locations.length === 1 ? locations[0]! : locations.length === 0 ? "Unknown location" : "Multiple locations";
+    balances.set(location, (balances.get(location) ?? 0n) + BigInt(sale.balanceDueKobo));
+  }
+  return [...balances].map(([location, balanceKobo]) => ({ location, balanceKobo }));
+}
+
+export function stockLocationLabel(location: string): string {
+  if (location === "RETAIL_SHELF") return "Retail shelf (fridge)";
+  if (location === "MARKET") return "Market";
+  if (location === "WAREHOUSE") return "Warehouse";
+  return location;
+}
+
 /** Exact totals (bigint kobo) for a customer's sales. Voided sales are never counted. */
 export function sumCustomerSales(sales: readonly SaleForTotals[]): CustomerSalesTotals {
   let count = 0;

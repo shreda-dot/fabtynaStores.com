@@ -26,6 +26,7 @@ import type {
   CustomerStatementEntryDto,
 } from "@/lib/api/customers.api";
 import { queryKeys } from "@/lib/query-keys";
+import { outstandingByLocation, stockLocationLabel } from "@/lib/customer-sales-totals";
 
 export default function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -76,6 +77,7 @@ export default function CustomerDetailPage() {
   const c = profile.customer;
   const recentSales = profile.recentSales;
   const unpaidSales = profile.unpaidSales;
+  const locationBalances = outstandingByLocation(unpaidSales);
   const statementEntries =
     statement.data?.pages.flatMap((page) => page.entries) ?? [];
   const ledgerColumns: ResponsiveTableColumn<CustomerStatementEntryDto>[] = [
@@ -136,6 +138,21 @@ export default function CustomerDetailPage() {
         <StatCard label="Unpaid sales" value={unpaidSales.length} />
       </div>
       <CustomerSalesTotals customerId={id} />
+      {locationBalances.length > 0 && (
+        <Card>
+          <CardHeader title="Outstanding sales by location" description="Based on unpaid sales; the ledger balance above may include other entries." />
+          <CardBody>
+            <dl className="space-y-2">
+              {locationBalances.map(({ location, balanceKobo }) => (
+                <div key={location} className="flex justify-between gap-3">
+                  <dt>{stockLocationLabel(location)}</dt>
+                  <dd><Money kobo={balanceKobo.toString()} tone="auto" /></dd>
+                </div>
+              ))}
+            </dl>
+          </CardBody>
+        </Card>
+      )}
       <CustomerCratesPanel customerId={id} customerName={c.name} />
       <Card>
         <CardHeader title="Contact" />
@@ -163,7 +180,7 @@ export default function CustomerDetailPage() {
                       {sale.reference ?? sale.id.slice(0, 8)}
                     </Link>
                     <p className="text-sm text-muted-foreground">
-                      {formatLagosDate(sale.soldAt)} · {sale.daysOutstanding} days outstanding
+                      {formatLagosDate(sale.soldAt)} · {sale.daysOutstanding} days outstanding · {sale.locations.length > 0 ? sale.locations.map(stockLocationLabel).join(", ") : "Unknown location"}
                     </p>
                   </div>
                   <Money kobo={sale.balanceDueKobo} tone="auto" />

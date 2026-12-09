@@ -321,6 +321,33 @@ describe("customer and supplier APIs", () => {
     expect(profile.body.unpaidSales).toHaveLength(1);
   });
 
+  it("uses one customer for unpaid retail and wholesale sales and exposes their locations", async () => {
+    const customer = await call(h.app, "POST", "/customers", {
+      name: `Cross-channel ${newId("customer")}`,
+      type: "RETAIL",
+    });
+    expect(customer.status).toBe(201);
+    const customerId = customer.body.id as string;
+    const retail = await seedProduct(h.pg, { stock: 10, location: "MARKET" });
+    const wholesale = await seedProduct(h.pg, { stock: 48, location: "WAREHOUSE" });
+    const retailSale = await call(h.app, "POST", "/sales", saleBody({
+      customerId, productId: retail.id, location: "MARKET", quantity: 2,
+    }));
+    const wholesaleSale = await call(h.app, "POST", "/sales", saleBody({
+      customerId, productId: wholesale.id, channel: "WHOLESALE", location: "WAREHOUSE",
+      unit: "PACK", quantity: 1,
+    }));
+    expect(retailSale.status).toBe(201);
+    expect(wholesaleSale.status).toBe(201);
+    const profile = await call(h.app, "GET", `/customers/${customerId}`);
+    expect(profile.status).toBe(200);
+    expect(profile.body.balanceKobo).toBe("30000");
+    expect(profile.body.unpaidSales).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: retailSale.body.id, locations: ["MARKET"], balanceDueKobo: "20000" }),
+      expect.objectContaining({ id: wholesaleSale.body.id, locations: ["WAREHOUSE"], balanceDueKobo: "10000" }),
+    ]));
+  });
+
   it("creates a supplier, records a credit purchase and lists the payable balance", async () => {
     const supplierName = `5A supplier ${newId("party")}`;
     const created = await call(h.app, "POST", "/suppliers", {
